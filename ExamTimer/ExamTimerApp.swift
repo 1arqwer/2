@@ -13,8 +13,10 @@ struct ExamTimerApp: App {
                 .onChange(of: scenePhase) { _, phase in
                     if phase == .active {
                         store.refresh()
+                        store.syncTick()
                     } else if phase == .background {
                         store.saveDraft()
+                        store.stopTick()
                     }
                 }
         }

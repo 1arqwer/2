@@ -100,6 +100,14 @@ struct SettingsScreen: View {
                 }
             }
             .tint(C.accent)
+
+            Toggle(isOn: $store.tickOn) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("背景滴答声").font(.ui(13)).foregroundStyle(C.text)
+                    Text("老式时钟的滴答声，只在计时时播放").font(.ui(10)).foregroundStyle(C.muted)
+                }
+            }
+            .tint(C.accent)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .card()

@@ -228,13 +228,15 @@ struct TimerScreen: View {
         .buttonStyle(.plain)
     }
 
+    private var displaySegments: [Segment] { store.visibleSegments }
+
     private var stats: some View {
         HStack(spacing: 0) {
-            statCell("分段", "\(store.segments.count)")
+            statCell("分段", "\(displaySegments.count)")
             divider
-            statCell("平均每段", store.segments.isEmpty ? "—" : Fmt.seg(store.avgSegMs))
+            statCell("平均每段", displaySegments.isEmpty ? "—" : Fmt.seg(displaySegments.reduce(0) { $0 + $1.ms } / Int64(displaySegments.count)))
             divider
-            statCell("最快", store.segments.isEmpty ? "—" : Fmt.seg(store.fastestSegMs))
+            statCell("最快", displaySegments.isEmpty ? "—" : Fmt.seg(displaySegments.map(\.ms).min() ?? 0))
         }
         .padding(.vertical, 13)
         .background(C.surface)
@@ -270,12 +272,12 @@ struct TimerScreen: View {
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(C.text)
                 Spacer()
-                Text("\(store.segments.count) 段")
+                Text("\(displaySegments.count) 段")
                     .font(.ui(11))
                     .foregroundStyle(C.muted)
             }
 
-            if store.segments.isEmpty {
+            if displaySegments.isEmpty {
                 VStack(spacing: 5) {
                     Text("还没有分段")
                         .font(.ui(14, .semibold))
@@ -294,8 +296,8 @@ struct TimerScreen: View {
                 )
             } else {
                 VStack(spacing: 6) {
-                    ForEach(store.segments.indices, id: \.self) { i in
-                        segmentRow(index: i, seg: store.segments[i], current: false)
+                    ForEach(displaySegments.indices, id: \.self) { i in
+                        segmentRow(index: i, seg: displaySegments[i], current: false)
                     }
                     if store.mode == .running || store.mode == .paused {
                         currentRow

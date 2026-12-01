@@ -21,10 +21,13 @@ final class Store: ObservableObject {
         didSet { saveSettings() }
     }
     @Published var soundOn: Bool = true {
-        didSet { saveSettings() }
+        didSet { saveSettings(); syncTick() }
     }
     @Published var hapticsOn: Bool = true {
         didSet { saveSettings() }
+    }
+    @Published var tickOn: Bool = false {
+        didSet { saveSettings(); syncTick() }
     }
 
     @Published private(set) var now = Date()
@@ -43,6 +46,7 @@ final class Store: ObservableObject {
         var soundOn: Bool?
         var hapticsOn: Bool?
         var limitMs: Int64?
+        var tickOn: Bool?
     }
 
     private struct DraftData: Codable {
@@ -75,6 +79,8 @@ final class Store: ObservableObject {
     }
 
     var currentSegMs: Int64 { max(0, elapsedMs - lastBoundaryMs) }
+
+    var visibleSegments: [Segment] { mode == .idle ? [] : segments }
 
     var nextLabel: String { "第 \(segments.count + 1) 题" }
 
@@ -116,6 +122,7 @@ final class Store: ObservableObject {
         UIApplication.shared.isIdleTimerDisabled = true
         Notifier.request()
         scheduleLimit()
+        syncTick()
         feedback()
     }
 
@@ -126,6 +133,7 @@ final class Store: ObservableObject {
         runStart = nil
         mode = .paused
         UIApplication.shared.isIdleTimerDisabled = false
+        SoundPlayer.shared.setTick(false)
         Notifier.cancel()
     }
 
@@ -136,6 +144,7 @@ final class Store: ObservableObject {
         mode = .running
         UIApplication.shared.isIdleTimerDisabled = true
         scheduleLimit()
+        syncTick()
         feedback()
     }
 
@@ -147,6 +156,7 @@ final class Store: ObservableObject {
         guard ms > 0 else { return }
         segments.append(Segment(label: nextLabel, ms: ms))
         lastBoundaryMs = e
+        if soundOn { SoundPlayer.shared.playMark() }
         feedback()
     }
 
@@ -170,6 +180,8 @@ final class Store: ObservableObject {
         }
         Notifier.cancel()
         clearDraft()
+        SoundPlayer.shared.setTick(false)
+        if soundOn { SoundPlayer.shared.playEnd() }
         UIApplication.shared.isIdleTimerDisabled = false
         mode = .review
         if sessionTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
@@ -179,8 +191,8 @@ final class Store: ObservableObject {
 
     func saveReview() {
         guard !segments.isEmpty else {
-            resetSession()
             mode = .idle
+            scheduleSessionReset()
             return
         }
         let title = sessionTitle.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -189,15 +201,23 @@ final class Store: ObservableObject {
                             segs: segments)
         records.insert(record, at: 0)
         saveRecords()
-        resetSession()
         mode = .idle
         flash("已保存到记录")
+        scheduleSessionReset()
     }
 
     func discardReview() {
-        resetSession()
         mode = .idle
         flash("已放弃本次分段")
+        scheduleSessionReset()
+    }
+
+    private func scheduleSessionReset() {
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 500_000_000)
+            guard let self, self.mode == .idle else { return }
+            self.resetSession()
+        }
     }
 
     func setLimit(_ ms: Int64) {
@@ -276,6 +296,7 @@ final class Store: ObservableObject {
         guard limitMs > 0, !limitFired, elapsedMs >= limitMs else { return }
         limitFired = true
         pause()
+        if soundOn { SoundPlayer.shared.playEnd() }
         feedback()
         flash("已到设定时长")
     }
@@ -297,6 +318,7 @@ final class Store: ObservableObject {
         Notifier.cancel()
         clearDraft()
         restoredDraft = false
+        SoundPlayer.shared.setTick(false)
         UIApplication.shared.isIdleTimerDisabled = false
         baseMs = 0
         runStart = nil
@@ -371,6 +393,7 @@ final class Store: ObservableObject {
         theme = ThemeMode(rawValue: s.theme ?? "") ?? .system
         soundOn = s.soundOn ?? true
         hapticsOn = s.hapticsOn ?? true
+        tickOn = s.tickOn ?? false
         limitMs = max(0, s.limitMs ?? 0)
     }
 
@@ -378,7 +401,8 @@ final class Store: ObservableObject {
         let s = SettingsData(theme: theme.rawValue,
                              soundOn: soundOn,
                              hapticsOn: hapticsOn,
-                             limitMs: limitMs)
+                             limitMs: limitMs,
+                             tickOn: tickOn)
         guard let data = try? JSONEncoder().encode(s) else { return }
         try? data.write(to: settingsURL, options: .atomic)
     }
@@ -389,9 +413,14 @@ final class Store: ObservableObject {
         if hapticsOn {
             UIImpactFeedbackGenerator(style: .medium).impactOccurred()
         }
-        if soundOn {
-            AudioServicesPlaySystemSound(1104)
-        }
+    }
+
+    func syncTick() {
+        SoundPlayer.shared.setTick(soundOn && tickOn && mode == .running)
+    }
+
+    func stopTick() {
+        SoundPlayer.shared.setTick(false)
     }
 
     func flash(_ text: String) {
