@@ -622,9 +622,9 @@ final class SoundPlayer {
         let session = AVAudioSession.sharedInstance()
         try? session.setCategory(.playback, mode: .default, options: [.mixWithOthers])
         try? session.setActive(true)
-        tickPlayer = make(tickB64, loop: true, volume: 0.20)
-        markPlayer = make(markB64, loop: false, volume: 0.65)
-        endPlayer = make(endB64, loop: false, volume: 0.85)
+        tickPlayer = make(Self.tickB64, loop: true, volume: 0.20)
+        markPlayer = make(Self.markB64, loop: false, volume: 0.65)
+        endPlayer = make(Self.endB64, loop: false, volume: 0.85)
     }
 
     private func make(_ base64: String, loop: Bool, volume: Float) -> AVAudioPlayer? {
