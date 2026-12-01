@@ -5,10 +5,36 @@ struct Part: Codable, Hashable {
     var ms: Int64
 }
 
-struct Segment: Codable, Hashable {
+struct Segment: Codable, Hashable, Identifiable {
+    var id: UUID = UUID()
     var label: String
     var ms: Int64
     var parts: [Part]? = nil
+
+    enum CodingKeys: String, CodingKey {
+        case label, ms, parts
+    }
+
+    init(label: String, ms: Int64, parts: [Part]? = nil) {
+        self.label = label
+        self.ms = ms
+        self.parts = parts
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        label = try c.decodeIfPresent(String.self, forKey: .label) ?? ""
+        ms = try c.decodeIfPresent(Int64.self, forKey: .ms) ?? 0
+        parts = try c.decodeIfPresent([Part].self, forKey: .parts)
+        id = UUID()
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(label, forKey: .label)
+        try c.encode(ms, forKey: .ms)
+        try c.encodeIfPresent(parts, forKey: .parts)
+    }
 }
 
 struct Record: Codable, Identifiable, Hashable {

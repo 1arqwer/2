@@ -2,7 +2,7 @@ import SwiftUI
 
 struct ReviewScreen: View {
     @EnvironmentObject private var store: Store
-    @State private var selected = Set<Int>()
+    @State private var selected = Set<UUID>()
     @State private var showDiscard = false
 
     private var totalMs: Int64 {
@@ -109,48 +109,56 @@ struct ReviewScreen: View {
 
     private var segmentList: some View {
         VStack(spacing: 6) {
-            ForEach(store.segments.indices, id: \.self) { i in
+            ForEach(store.segments) { seg in
+                let number = (store.segments.firstIndex(where: { $0.id == seg.id }) ?? 0) + 1
                 HStack(spacing: 9) {
                     Button {
-                        if selected.contains(i) { selected.remove(i) }
-                        else { selected.insert(i) }
+                        if selected.contains(seg.id) { selected.remove(seg.id) }
+                        else { selected.insert(seg.id) }
                     } label: {
-                        Image(systemName: selected.contains(i) ? "checkmark.circle.fill" : "circle")
+                        Image(systemName: selected.contains(seg.id) ? "checkmark.circle.fill" : "circle")
                             .font(.system(size: 19))
-                            .foregroundStyle(selected.contains(i) ? C.accent : C.line)
+                            .foregroundStyle(selected.contains(seg.id) ? C.accent : C.line)
                     }
                     .buttonStyle(.plain)
 
-                    Text("#\(i + 1)")
+                    Text("#\(number)")
                         .font(.num(10, .bold))
                         .foregroundStyle(C.muted)
                         .frame(width: 28, alignment: .leading)
 
-                    TextField("", text: Binding(
-                        get: { store.segments[i].label },
-                        set: { store.segments[i].label = $0 }
-                    ))
-                    .font(.ui(13))
-                    .foregroundStyle(C.text)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 9)
-                    .background(C.field)
-                    .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+                    TextField("", text: labelBinding(for: seg.id))
+                        .font(.ui(13))
+                        .foregroundStyle(C.text)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 9)
+                        .background(C.field)
+                        .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
 
-                    Text(Fmt.seg(store.segments[i].ms))
+                    Text(Fmt.seg(seg.ms))
                         .font(.num(12))
                         .foregroundStyle(C.text)
                         .frame(width: 52, alignment: .trailing)
                 }
                 .padding(9)
-                .background(selected.contains(i) ? C.accentSoft : C.surface)
+                .background(selected.contains(seg.id) ? C.accentSoft : C.surface)
                 .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                 .overlay(
                     RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .stroke(selected.contains(i) ? C.accent.opacity(0.25) : C.lineSoft, lineWidth: 1)
+                        .stroke(selected.contains(seg.id) ? C.accent.opacity(0.25) : C.lineSoft, lineWidth: 1)
                 )
             }
         }
+    }
+
+    private func labelBinding(for id: UUID) -> Binding<String> {
+        Binding(
+            get: { store.segments.first(where: { $0.id == id })?.label ?? "" },
+            set: { newValue in
+                guard let i = store.segments.firstIndex(where: { $0.id == id }) else { return }
+                store.segments[i].label = newValue
+            }
+        )
     }
 
     private var actions: some View {
@@ -206,7 +214,9 @@ struct ReviewScreen: View {
     }
 
     private func mergeSelected() {
-        let idx = selected.sorted()
+        let idx = store.segments.indices
+            .filter { selected.contains(store.segments[$0].id) }
+            .sorted()
         guard idx.count >= 2 else {
             store.flash("勾选至少两段再合并")
             return
@@ -229,7 +239,10 @@ struct ReviewScreen: View {
 
     private func deleteSelected() {
         guard !selected.isEmpty else { return }
-        for i in selected.sorted(by: >) {
+        let idx = store.segments.indices
+            .filter { selected.contains(store.segments[$0].id) }
+            .sorted(by: >)
+        for i in idx {
             store.segments.remove(at: i)
         }
         selected.removeAll()
