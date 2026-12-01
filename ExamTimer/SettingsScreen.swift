@@ -103,11 +103,50 @@ struct SettingsScreen: View {
 
             Toggle(isOn: $store.tickOn) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("背景滴答声").font(.ui(13)).foregroundStyle(C.text)
-                    Text("老式时钟的滴答声，只在计时时播放").font(.ui(10)).foregroundStyle(C.muted)
+                    Text("背景音").font(.ui(13)).foregroundStyle(C.text)
+                    Text("机械时钟滴答，计时中、锁屏和后台都播放").font(.ui(10)).foregroundStyle(C.muted)
                 }
             }
             .tint(C.accent)
+
+            if store.tickOn {
+                Text("音色")
+                    .font(.ui(11))
+                    .foregroundStyle(C.muted)
+
+                ForEach(TickVariant.allCases) { variant in
+                    HStack(spacing: 10) {
+                        Button {
+                            store.previewTick(variant)
+                        } label: {
+                            Image(systemName: "play.circle.fill")
+                                .font(.system(size: 20))
+                                .foregroundStyle(C.accent)
+                        }
+                        .buttonStyle(.plain)
+
+                        Button {
+                            store.setTickVariant(variant)
+                        } label: {
+                            Text(variant.label)
+                                .font(.ui(13))
+                                .foregroundStyle(C.text)
+                            Spacer()
+                            if store.tickVariant == variant {
+                                Image(systemName: "checkmark.circle.fill")
+                                    .font(.system(size: 18))
+                                    .foregroundStyle(C.accent)
+                            } else {
+                                Image(systemName: "circle")
+                                    .font(.system(size: 18))
+                                    .foregroundStyle(C.line)
+                            }
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    .padding(.vertical, 2)
+                }
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .card()

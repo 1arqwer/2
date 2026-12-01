@@ -63,6 +63,30 @@ struct EndTimerIntent: LiveActivityIntent {
     }
 }
 
+struct MarkTimerIntent: LiveActivityIntent {
+    static var title: LocalizedStringResource = "记一段"
+    static var description: IntentDescription? = IntentDescription("记录当前这一段并开始新的一段。")
+
+    func perform() async throws -> some IntentResult {
+        guard var session = LiveSessionStore.load() else {
+            return .result()
+        }
+
+        let elapsed = session.elapsedMs
+        let ms = elapsed - session.lastBoundaryMs
+        guard ms > 0 else { return .result() }
+
+        session.segments.append(
+            LiveSegment(label: "第 \(session.segments.count + 1) 题", ms: ms, parts: nil)
+        )
+        session.lastBoundaryMs = elapsed
+        session.savedAt = Date()
+        LiveSessionStore.save(session)
+        await updateActivities(session)
+        return .result()
+    }
+}
+
 private func updateActivities(_ session: LiveSession) async {
     for activity in Activity<TimerActivityAttributes>.activities {
         await activity.update(using: session.contentState)

@@ -16,7 +16,6 @@ struct ExamTimerApp: App {
                         store.syncTick()
                     } else if phase == .background {
                         store.saveDraft()
-                        store.stopTick()
                     }
                 }
         }

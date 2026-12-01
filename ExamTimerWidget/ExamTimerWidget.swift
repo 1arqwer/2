@@ -127,6 +127,14 @@ private struct LockScreenView: View {
                     .tint(LiveTheme.accent)
             }
 
+            Button(intent: MarkTimerIntent()) {
+                Label("记一段", systemImage: "plus.circle.fill")
+                    .font(.system(size: 14, weight: .semibold))
+                    .frame(maxWidth: .infinity, minHeight: 36)
+            }
+            .buttonStyle(.borderedProminent)
+            .tint(LiveTheme.accent)
+
             HStack(spacing: 8) {
                 Button(intent: TogglePauseIntent()) {
                     Label(state.isPaused ? "继续" : "暂停",

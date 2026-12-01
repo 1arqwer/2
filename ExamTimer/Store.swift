@@ -29,6 +29,9 @@ final class Store: ObservableObject {
     @Published var tickOn: Bool = false {
         didSet { saveSettings(); syncTick() }
     }
+    @Published var tickVariant: TickVariant = .wooden {
+        didSet { saveSettings(); syncTick() }
+    }
 
     @Published private(set) var now = Date()
 
@@ -48,6 +51,7 @@ final class Store: ObservableObject {
         var hapticsOn: Bool?
         var limitMs: Int64?
         var tickOn: Bool?
+        var tickVariant: String?
     }
 
     private struct DraftData: Codable {
@@ -132,6 +136,7 @@ final class Store: ObservableObject {
             LiveActivityManager.start(live.contentState, sessionID: liveID)
         }
         syncTick()
+        if soundOn { SoundPlayer.shared.playStart() }
         feedback()
     }
 
@@ -142,7 +147,7 @@ final class Store: ObservableObject {
         runStart = nil
         mode = .paused
         UIApplication.shared.isIdleTimerDisabled = false
-        SoundPlayer.shared.setTick(false)
+        SoundPlayer.shared.setTick(on: false, variant: tickVariant)
         Notifier.cancel()
         updateLive()
     }
@@ -156,6 +161,7 @@ final class Store: ObservableObject {
         scheduleLimit()
         updateLive()
         syncTick()
+        if soundOn { SoundPlayer.shared.playStart() }
         feedback()
     }
 
@@ -204,7 +210,7 @@ final class Store: ObservableObject {
         liveID = ""
         Notifier.cancel()
         clearDraft()
-        SoundPlayer.shared.setTick(false)
+        SoundPlayer.shared.setTick(on: false, variant: tickVariant)
         if soundOn { SoundPlayer.shared.playEnd() }
         UIApplication.shared.isIdleTimerDisabled = false
         mode = .review
@@ -435,7 +441,7 @@ final class Store: ObservableObject {
         LiveActivityManager.end()
         liveID = ""
         restoredDraft = false
-        SoundPlayer.shared.setTick(false)
+        SoundPlayer.shared.setTick(on: false, variant: tickVariant)
         UIApplication.shared.isIdleTimerDisabled = false
         baseMs = 0
         runStart = nil
@@ -511,6 +517,7 @@ final class Store: ObservableObject {
         soundOn = s.soundOn ?? true
         hapticsOn = s.hapticsOn ?? true
         tickOn = s.tickOn ?? false
+        tickVariant = TickVariant(rawValue: s.tickVariant ?? "") ?? .wooden
         limitMs = max(0, s.limitMs ?? 0)
     }
 
@@ -519,7 +526,8 @@ final class Store: ObservableObject {
                              soundOn: soundOn,
                              hapticsOn: hapticsOn,
                              limitMs: limitMs,
-                             tickOn: tickOn)
+                             tickOn: tickOn,
+                             tickVariant: tickVariant.rawValue)
         guard let data = try? JSONEncoder().encode(s) else { return }
         try? data.write(to: settingsURL, options: .atomic)
     }
@@ -533,11 +541,19 @@ final class Store: ObservableObject {
     }
 
     func syncTick() {
-        SoundPlayer.shared.setTick(soundOn && tickOn && mode == .running)
+        SoundPlayer.shared.setTick(on: soundOn && tickOn && mode == .running, variant: tickVariant)
     }
 
     func stopTick() {
-        SoundPlayer.shared.setTick(false)
+        SoundPlayer.shared.setTick(on: false, variant: tickVariant)
+    }
+
+    func setTickVariant(_ variant: TickVariant) {
+        tickVariant = variant
+    }
+
+    func previewTick(_ variant: TickVariant) {
+        SoundPlayer.shared.playTickSample(variant)
     }
 
     func flash(_ text: String) {
