@@ -18,6 +18,9 @@ targets:
     platform: iOS
     sources:
       - path: ExamTimer
+    dependencies:
+      - target: ExamTimerWidget
+        embed: true
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.kaoshi.examtimer
@@ -28,6 +31,8 @@ targets:
         INFOPLIST_KEY_UILaunchScreen_Generation: "YES"
         INFOPLIST_KEY_UIApplicationSceneManifest_Generation: "YES"
         INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents: "YES"
+        INFOPLIST_KEY_NSSupportsLiveActivities: "YES"
+        INFOPLIST_KEY_NSSupportsLiveActivitiesFrequentUpdates: "YES"
         INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone: UIInterfaceOrientationPortrait
         INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad: UIInterfaceOrientationPortrait
         TARGETED_DEVICE_FAMILY: "1"
@@ -40,3 +45,38 @@ targets:
     scheme:
       testTargets: []
       gatherCoverageData: false
+
+  ExamTimerWidget:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: ExamTimerWidget
+        excludes:
+          - Info.plist
+      - path: ExamTimer/LiveActivityAttributes.swift
+      - path: ExamTimer/LiveSession.swift
+      - path: ExamTimer/TimerIntents.swift
+    info:
+      path: ExamTimerWidget/Info.plist
+      properties:
+        CFBundleDisplayName: 备考计时
+        CFBundleShortVersionString: "1.0"
+        CFBundleVersion: "1"
+        CFBundlePackageType: "XPC!"
+        CFBundleExecutable: "$(EXECUTABLE_NAME)"
+        CFBundleIdentifier: "$(PRODUCT_BUNDLE_IDENTIFIER)"
+        CFBundleName: "$(PRODUCT_NAME)"
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.kaoshi.examtimer.widget
+        PRODUCT_NAME: ExamTimerWidget
+        SKIP_INSTALL: "YES"
+        APPLICATION_EXTENSION_API_ONLY: "YES"
+        TARGETED_DEVICE_FAMILY: "1"
+        IPHONEOS_DEPLOYMENT_TARGET: "17.0"
+        SWIFT_VERSION: "5.0"
+        GENERATE_INFOPLIST_FILE: "NO"
+        CODE_SIGN_STYLE: "Automatic"
+        DEVELOPMENT_TEAM: ""

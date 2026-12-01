@@ -36,6 +36,7 @@ final class Store: ObservableObject {
     private var runStart: Date?
     private var lastBoundaryMs: Int64 = 0
     private var limitFired = false
+    private var liveID = ""
 
     private let recordsURL: URL
     private let settingsURL: URL
@@ -66,6 +67,7 @@ final class Store: ObservableObject {
         loadSettings()
         loadRecords()
         loadDraft()
+        restoreLiveActivity()
     }
 
     // MARK: - Derived
@@ -110,7 +112,10 @@ final class Store: ObservableObject {
     func start() {
         guard mode == .idle else { return }
         clearDraft()
+        LiveSessionStore.clear()
+        LiveSessionStore.clearPending()
         restoredDraft = false
+        liveID = UUID().uuidString
         segments = []
         sessionTitle = ""
         baseMs = 0
@@ -122,6 +127,10 @@ final class Store: ObservableObject {
         UIApplication.shared.isIdleTimerDisabled = true
         Notifier.request()
         scheduleLimit()
+        saveLive()
+        if let live = LiveSessionStore.load() {
+            LiveActivityManager.start(live.contentState, sessionID: liveID)
+        }
         syncTick()
         feedback()
     }
@@ -135,6 +144,7 @@ final class Store: ObservableObject {
         UIApplication.shared.isIdleTimerDisabled = false
         SoundPlayer.shared.setTick(false)
         Notifier.cancel()
+        updateLive()
     }
 
     func resume() {
@@ -144,6 +154,7 @@ final class Store: ObservableObject {
         mode = .running
         UIApplication.shared.isIdleTimerDisabled = true
         scheduleLimit()
+        updateLive()
         syncTick()
         feedback()
     }
@@ -156,6 +167,7 @@ final class Store: ObservableObject {
         guard ms > 0 else { return }
         segments.append(Segment(label: nextLabel, ms: ms))
         lastBoundaryMs = e
+        updateLive()
         if soundOn { SoundPlayer.shared.playMark() }
         feedback()
     }
@@ -165,6 +177,7 @@ final class Store: ObservableObject {
         now = Date()
         let removed = segments.removeLast()
         lastBoundaryMs = max(0, elapsedMs - removed.ms)
+        updateLive()
     }
 
     func end() {
@@ -178,18 +191,28 @@ final class Store: ObservableObject {
         if e > lastBoundaryMs {
             segments.append(Segment(label: nextLabel, ms: e - lastBoundaryMs))
         }
+        if sessionTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            sessionTitle = "练习 \(Fmt.shortNow())"
+        }
+        let pending = PendingReview(segments: toLive(segments),
+                                    title: sessionTitle,
+                                    limitMs: limitMs,
+                                    savedAt: Date())
+        LiveSessionStore.savePending(pending)
+        LiveSessionStore.clear()
+        LiveActivityManager.end()
+        liveID = ""
         Notifier.cancel()
         clearDraft()
         SoundPlayer.shared.setTick(false)
         if soundOn { SoundPlayer.shared.playEnd() }
         UIApplication.shared.isIdleTimerDisabled = false
         mode = .review
-        if sessionTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            sessionTitle = "练习 \(Fmt.shortNow())"
-        }
     }
 
     func saveReview() {
+        LiveSessionStore.clearPending()
+        LiveActivityManager.end()
         guard !segments.isEmpty else {
             mode = .idle
             scheduleSessionReset()
@@ -207,6 +230,8 @@ final class Store: ObservableObject {
     }
 
     func discardReview() {
+        LiveSessionStore.clearPending()
+        LiveActivityManager.end()
         mode = .idle
         flash("已放弃本次分段")
         scheduleSessionReset()
@@ -240,7 +265,16 @@ final class Store: ObservableObject {
 
     func refresh() {
         now = Date()
+        if let pending = LiveSessionStore.loadPending() {
+            adoptPending(pending)
+            syncTick()
+            return
+        }
+        if mode == .running || mode == .paused, let live = LiveSessionStore.load() {
+            adoptLive(live)
+        }
         if mode == .running { checkLimit() }
+        syncTick()
     }
 
     func tick() {
@@ -290,6 +324,85 @@ final class Store: ObservableObject {
         }
     }
 
+    // MARK: - Live Activity
+
+    private func saveLive() {
+        guard mode == .running || mode == .paused else { return }
+        if liveID.isEmpty { liveID = UUID().uuidString }
+        let live = LiveSession(id: liveID,
+                               segments: toLive(segments),
+                               title: sessionTitle,
+                               limitMs: limitMs,
+                               baseMs: baseMs,
+                               isPaused: mode == .paused,
+                               startedAt: runStart,
+                               lastBoundaryMs: lastBoundaryMs,
+                               savedAt: Date())
+        LiveSessionStore.save(live)
+    }
+
+    private func updateLive() {
+        guard mode == .running || mode == .paused else { return }
+        saveLive()
+        guard let live = LiveSessionStore.load() else { return }
+        LiveActivityManager.update(live.contentState)
+    }
+
+    private func restoreLiveActivity() {
+        if let pending = LiveSessionStore.loadPending() {
+            adoptPending(pending)
+            return
+        }
+        guard let live = LiveSessionStore.load() else { return }
+        adoptLive(live)
+        clearDraft()
+        restoredDraft = true
+    }
+
+    private func adoptPending(_ pending: PendingReview) {
+        segments = fromLive(pending.segments)
+        sessionTitle = pending.title.isEmpty ? "练习 \(Fmt.shortNow())" : pending.title
+        limitMs = pending.limitMs
+        baseMs = 0
+        runStart = nil
+        lastBoundaryMs = 0
+        mode = .review
+        now = Date()
+        LiveSessionStore.clearPending()
+        clearDraft()
+        LiveActivityManager.end()
+    }
+
+    private func adoptLive(_ live: LiveSession) {
+        liveID = live.id
+        segments = fromLive(live.segments)
+        sessionTitle = live.title
+        limitMs = live.limitMs
+        baseMs = live.baseMs
+        let running = !live.isPaused && live.startedAt != nil
+        runStart = running ? live.startedAt : nil
+        lastBoundaryMs = live.lastBoundaryMs
+        mode = running ? .running : .paused
+        limitFired = false
+        now = Date()
+    }
+
+    private func toLive(_ list: [Segment]) -> [LiveSegment] {
+        list.map { segment in
+            LiveSegment(label: segment.label,
+                        ms: segment.ms,
+                        parts: segment.parts?.map { LivePart(label: $0.label, ms: $0.ms) })
+        }
+    }
+
+    private func fromLive(_ list: [LiveSegment]) -> [Segment] {
+        list.map { segment in
+            Segment(label: segment.label,
+                    ms: segment.ms,
+                    parts: segment.parts?.map { Part(label: $0.label, ms: $0.ms) })
+        }
+    }
+
     // MARK: - Timing
 
     private func checkLimit() {
@@ -317,6 +430,10 @@ final class Store: ObservableObject {
     private func resetSession() {
         Notifier.cancel()
         clearDraft()
+        LiveSessionStore.clear()
+        LiveSessionStore.clearPending()
+        LiveActivityManager.end()
+        liveID = ""
         restoredDraft = false
         SoundPlayer.shared.setTick(false)
         UIApplication.shared.isIdleTimerDisabled = false
