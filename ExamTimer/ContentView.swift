@@ -68,9 +68,11 @@ struct ContentView: View {
                 Text("备考计时")
                     .font(.system(size: 18, weight: .bold))
                     .foregroundStyle(C.text)
-                Text("专注做题，每段一记")
+                Text(store.tagline.isEmpty ? "追风赶月莫停留，平芜尽处是春山" : store.tagline)
                     .font(.ui(11))
                     .foregroundStyle(C.muted)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
             }
 
             Spacer()

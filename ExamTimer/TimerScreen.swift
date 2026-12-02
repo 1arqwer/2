@@ -5,12 +5,12 @@ struct TimerScreen: View {
     @State private var showCustom = false
     @State private var customText = ""
 
-    private let presets: [(Int64, String)] = [
-        (0, "不限时"),
-        (1_800_000, "30 分钟"),
-        (3_600_000, "1 小时"),
-        (7_200_000, "2 小时")
-    ]
+    private func presetLabel(_ ms: Int64) -> String {
+        if ms == 0 { return "不限时" }
+        let minutes = ms / 60_000
+        if minutes % 60 == 0 { return "\(minutes / 60) 小时" }
+        return "\(minutes) 分钟"
+    }
 
     var body: some View {
         ScrollView {
@@ -106,10 +106,10 @@ struct TimerScreen: View {
     private var limitChips: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
-                ForEach(presets.indices, id: \.self) { i in
-                    chip(ms: presets[i].0, label: presets[i].1)
+                ForEach(store.presetLimits, id: \.self) { ms in
+                    chip(ms: ms, label: presetLabel(ms))
                 }
-                if store.limitMs > 0 && !presets.contains(where: { $0.0 == store.limitMs }) {
+                if store.limitMs > 0 && !store.presetLimits.contains(store.limitMs) {
                     chip(ms: store.limitMs, label: store.limitLabel)
                 }
                 Button {

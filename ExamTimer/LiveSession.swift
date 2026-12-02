@@ -132,4 +132,5 @@ extension Notification.Name {
     static let examLivePaused = Notification.Name("ExamTimerLivePaused")
     static let examLiveResumed = Notification.Name("ExamTimerLiveResumed")
     static let examLiveEnded = Notification.Name("ExamTimerLiveEnded")
+    static let examLiveMarked = Notification.Name("ExamTimerLiveMarked")
 }

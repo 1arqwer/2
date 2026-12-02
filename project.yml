@@ -20,6 +20,9 @@ targets:
       - path: ExamTimer
         excludes:
           - Info.plist
+          - Resources
+      - path: ExamTimer/Resources
+        buildPhase: resources
     dependencies:
       - target: ExamTimerWidget
         embed: true

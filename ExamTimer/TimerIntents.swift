@@ -88,6 +88,7 @@ struct MarkTimerIntent: LiveActivityIntent {
         session.savedAt = Date()
         LiveSessionStore.save(session)
         await updateActivities(session)
+        NotificationCenter.default.post(name: .examLiveMarked, object: nil)
         return .result()
     }
 }

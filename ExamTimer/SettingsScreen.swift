@@ -8,6 +8,9 @@ struct SettingsScreen: View {
     @State private var showFileImporter = false
     @State private var importKind: ImportKind = .records
     @State private var showClear = false
+    @State private var showResetLifetime = false
+    @State private var showAddPreset = false
+    @State private var presetMinutes = ""
     @State private var message: String?
     @State private var exportURL: URL?
 
@@ -20,6 +23,7 @@ struct SettingsScreen: View {
             ScrollView {
                 VStack(spacing: 14) {
                     appearance
+                    timing
                     feedback
                     dataSection
                     about
@@ -53,6 +57,29 @@ struct SettingsScreen: View {
             } message: {
                 Text("清空后无法恢复，建议先导出备份。")
             }
+            .confirmationDialog("重置累计专注？", isPresented: $showResetLifetime, titleVisibility: .visible) {
+                Button("重置为 0", role: .destructive) {
+                    store.resetLifetime()
+                }
+                Button("取消", role: .cancel) {}
+            } message: {
+                Text("只清空“累计专注”，不会删除练习记录。")
+            }
+            .alert("添加常用时长", isPresented: $showAddPreset) {
+                TextField("分钟，例如 45", text: $presetMinutes)
+                    .keyboardType(.numberPad)
+                Button("添加") {
+                    if let minutes = Int(presetMinutes) {
+                        _ = store.addPreset(minutes: minutes)
+                    }
+                    presetMinutes = ""
+                }
+                Button("取消", role: .cancel) {
+                    presetMinutes = ""
+                }
+            } message: {
+                Text("输入 1–600 分钟，最多 10 个常用时长。")
+            }
             .alert("提示", isPresented: Binding(
                 get: { message != nil },
                 set: { if !$0 { message = nil } }
@@ -80,9 +107,100 @@ struct SettingsScreen: View {
                 }
             }
             .pickerStyle(.segmented)
+
+            VStack(alignment: .leading, spacing: 4) {
+                Text("副标题文案")
+                    .font(.ui(11))
+                    .foregroundStyle(C.muted)
+                TextField("追风赶月莫停留，平芜尽处是春山",
+                          text: Binding(
+                            get: { store.tagline },
+                            set: { store.tagline = String($0.prefix(30)) }
+                          ))
+                    .font(.ui(13))
+                    .textFieldStyle(.roundedBorder)
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .card()
+    }
+
+    private var timing: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("计时")
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(C.text)
+
+            Text("常用时长")
+                .font(.ui(11))
+                .foregroundStyle(C.muted)
+
+            ForEach(store.presetLimits, id: \.self) { ms in
+                HStack {
+                    Text(presetLabel(ms))
+                        .font(.ui(13))
+                        .foregroundStyle(C.text)
+                    Spacer()
+                    if ms != 0 {
+                        Button {
+                            store.removePreset(ms)
+                        } label: {
+                            Image(systemName: "minus.circle.fill")
+                                .font(.system(size: 18))
+                                .foregroundStyle(C.danger)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+
+            Button {
+                showAddPreset = true
+            } label: {
+                Label("添加常用时长", systemImage: "plus.circle")
+                    .font(.ui(12))
+                    .foregroundStyle(C.accent)
+            }
+            .buttonStyle(.plain)
+
+            Rectangle().fill(C.lineSoft).frame(height: 1)
+
+            Toggle(isOn: $store.examAlertOn) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("考场提醒").font(.ui(13)).foregroundStyle(C.text)
+                    Text("限时计时中，在剩余时间发出轻提示").font(.ui(10)).foregroundStyle(C.muted)
+                }
+            }
+            .tint(C.accent)
+
+            if store.examAlertOn {
+                Toggle("剩余 15 分钟提醒", isOn: $store.examAlert15).font(.ui(12)).tint(C.accent)
+                Toggle("剩余 10 分钟提醒", isOn: $store.examAlert10).font(.ui(12)).tint(C.accent)
+                Toggle("剩余 5 分钟提醒", isOn: $store.examAlert5).font(.ui(12)).tint(C.accent)
+                Toggle("每隔一段时间提醒", isOn: $store.examAlertIntervalOn).font(.ui(12)).tint(C.accent)
+
+                if store.examAlertIntervalOn {
+                    Stepper("每 \(store.examAlertIntervalMinutes) 分钟",
+                            value: $store.examAlertIntervalMinutes,
+                            in: 1...120)
+                        .font(.ui(12))
+                        .foregroundStyle(C.text)
+                }
+
+                Text("使用单独的轻提示音；允许通知后，锁屏和后台也会响。")
+                    .font(.ui(10))
+                    .foregroundStyle(C.muted)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .card()
+    }
+
+    private func presetLabel(_ ms: Int64) -> String {
+        if ms == 0 { return "不限时" }
+        let minutes = ms / 60_000
+        if minutes % 60 == 0 { return "\(minutes / 60) 小时" }
+        return "\(minutes) 分钟"
     }
 
     private var feedback: some View {
@@ -265,6 +383,20 @@ struct SettingsScreen: View {
                 HStack {
                     Image(systemName: "trash")
                     Text("清空所有记录")
+                    Spacer()
+                }
+                .font(.ui(13))
+                .foregroundStyle(C.danger)
+                .padding(.vertical, 4)
+            }
+            .buttonStyle(.plain)
+
+            Button {
+                showResetLifetime = true
+            } label: {
+                HStack {
+                    Image(systemName: "arrow.counterclockwise")
+                    Text("重置累计专注")
                     Spacer()
                 }
                 .font(.ui(13))

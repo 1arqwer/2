@@ -3,9 +3,29 @@ import SwiftUI
 struct HistoryScreen: View {
     @EnvironmentObject private var store: Store
     @State private var selected: Record?
+    @State private var selecting = false
+    @State private var selectedIDs: Set<String> = []
+    @State private var showBatchDelete = false
+    @State private var range: ChartRange = .d14
 
-    private var totalMs: Int64 {
-        store.records.reduce(0) { $0 + $1.totalMs }
+    private enum ChartRange: String, CaseIterable, Identifiable {
+        case d14, d30, d90, all
+
+        var id: String { rawValue }
+
+        var label: String {
+            switch self {
+            case .d14: return "14天"
+            case .d30: return "30天"
+            case .d90: return "90天"
+            case .all: return "全部"
+            }
+        }
+    }
+
+    private struct Bar {
+        let label: String
+        let ms: Int64
     }
 
     private var segCount: Int {
@@ -14,7 +34,7 @@ struct HistoryScreen: View {
 
     private var avgMs: Int64 {
         guard segCount > 0 else { return 0 }
-        return totalMs / Int64(segCount)
+        return store.effectiveMs / Int64(segCount)
     }
 
     var body: some View {
@@ -27,9 +47,24 @@ struct HistoryScreen: View {
             .padding(.bottom, 28)
         }
         .scrollIndicators(.hidden)
+        .safeAreaInset(edge: .bottom) {
+            if selecting { selectionBar }
+        }
         .sheet(item: $selected) { record in
             RecordDetail(record: record)
                 .environmentObject(store)
+        }
+        .confirmationDialog("删除选中的记录？",
+                            isPresented: $showBatchDelete,
+                            titleVisibility: .visible) {
+            Button("删除 \(selectedIDs.count) 条", role: .destructive) {
+                store.deleteRecords(selectedIDs)
+                selectedIDs.removeAll()
+                selecting = false
+            }
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text("删除后无法恢复，累计专注不会减少。")
         }
     }
 
@@ -39,11 +74,15 @@ struct HistoryScreen: View {
                 .font(.ui(11))
                 .foregroundStyle(C.muted)
 
-            Text(store.records.isEmpty ? "还没有记录" : Fmt.words(totalMs))
+            Text(Fmt.words(store.lifetimeMs))
                 .font(.system(size: 28, weight: .bold))
-                .foregroundStyle(store.records.isEmpty ? C.muted : C.text)
+                .foregroundStyle(store.lifetimeMs == 0 ? C.muted : C.text)
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)
+
+            Text("有效专注 \(Fmt.words(store.effectiveMs))")
+                .font(.ui(11, .semibold))
+                .foregroundStyle(C.sub)
 
             Text("\(store.records.count) 次练习 · \(segCount) 段" +
                  (segCount > 0 ? " · 平均每段 \(Fmt.seg(avgMs))" : ""))
@@ -54,10 +93,26 @@ struct HistoryScreen: View {
                 .padding(.top, 2)
 
             HStack {
-                Text("近 14 天")
+                Text("专注趋势")
                     .font(.ui(10))
                     .foregroundStyle(C.muted)
                 Spacer()
+                HStack(spacing: 5) {
+                    ForEach(ChartRange.allCases) { item in
+                        Button {
+                            range = item
+                        } label: {
+                            Text(item.label)
+                                .font(.ui(10, .semibold))
+                                .foregroundStyle(range == item ? .white : C.muted)
+                                .padding(.horizontal, 7)
+                                .padding(.vertical, 3)
+                                .background(range == item ? C.accent : C.field)
+                                .clipShape(Capsule())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
             }
 
             chart
@@ -71,43 +126,113 @@ struct HistoryScreen: View {
         )
     }
 
-    private var daily: [(Int64, Date)] {
-        var result: [(Int64, Date)] = []
+    private var bars: [Bar] {
+        switch range {
+        case .d14: return dailyBars(days: 14)
+        case .d30: return dailyBars(days: 30)
+        case .d90: return weeklyBars(weeks: 13)
+        case .all: return monthlyBars()
+        }
+    }
+
+    private func dailyBars(days: Int) -> [Bar] {
         let cal = Calendar.current
         let today = cal.startOfDay(for: Date())
-        for back in stride(from: 13, through: 0, by: -1) {
+        var result: [Bar] = []
+        for back in stride(from: days - 1, through: 0, by: -1) {
             let day = cal.date(byAdding: .day, value: -back, to: today) ?? today
-            var ms: Int64 = 0
-            for r in store.records {
-                if cal.isDate(r.dateValue, inSameDayAs: day) {
-                    ms += r.totalMs
-                }
+            let ms = store.records.reduce(Int64(0)) { sum, record in
+                cal.isDate(record.dateValue, inSameDayAs: day) ? sum + record.totalMs : sum
             }
-            result.append((ms, day))
+            result.append(Bar(label: Fmt.dayNumber(day), ms: ms))
         }
         return result
     }
 
+    private func weeklyBars(weeks: Int) -> [Bar] {
+        let cal = Calendar.current
+        let today = cal.startOfDay(for: Date())
+        var result: [Bar] = []
+        for back in stride(from: weeks - 1, through: 0, by: -1) {
+            let end = cal.date(byAdding: .day, value: -back * 7, to: today) ?? today
+            let start = cal.date(byAdding: .day, value: -6, to: end) ?? end
+            let ms = store.records.reduce(Int64(0)) { sum, record in
+                let d = cal.startOfDay(for: record.dateValue)
+                return (d >= start && d <= end) ? sum + record.totalMs : sum
+            }
+            result.append(Bar(label: monthDay(start), ms: ms))
+        }
+        return result
+    }
+
+    private func monthlyBars() -> [Bar] {
+        let cal = Calendar.current
+        let now = Date()
+        guard let currentMonth = cal.date(from: cal.dateComponents([.year, .month], from: now)) else {
+            return []
+        }
+
+        var earliest = currentMonth
+        for record in store.records {
+            if let month = cal.date(from: cal.dateComponents([.year, .month], from: record.dateValue)),
+               month < earliest {
+                earliest = month
+            }
+        }
+
+        var months: [Date] = []
+        var cursor = earliest
+        while cursor <= currentMonth && months.count < 36 {
+            months.append(cursor)
+            cursor = cal.date(byAdding: .month, value: 1, to: cursor) ?? currentMonth.addingTimeInterval(1)
+        }
+        if months.isEmpty { months = [currentMonth] }
+
+        return months.map { month in
+            let ms = store.records.reduce(Int64(0)) { sum, record in
+                cal.isDate(record.dateValue, equalTo: month, toGranularity: .month)
+                    ? sum + record.totalMs : sum
+            }
+            return Bar(label: monthLabel(month), ms: ms)
+        }
+    }
+
+    private func monthDay(_ date: Date) -> String {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "zh_CN")
+        f.dateFormat = "M/d"
+        return f.string(from: date)
+    }
+
+    private func monthLabel(_ date: Date) -> String {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "zh_CN")
+        f.dateFormat = "M月"
+        return f.string(from: date)
+    }
+
     private var chart: some View {
-        let data = daily
-        var maxMs: Int64 = 0
-        for item in data { maxMs = max(maxMs, item.0) }
+        let data = bars
+        let maxMs = data.map(\.ms).max() ?? 0
         let hasAny = maxMs > 0
+        let count = max(1, data.count)
 
         return GeometryReader { geo in
-            let gap: CGFloat = 4
-            let barWidth = max(4, (geo.size.width - gap * 13) / 14)
+            let gap: CGFloat = count > 30 ? 2 : (count > 14 ? 3 : 4)
+            let barWidth = max(2, (geo.size.width - gap * CGFloat(count - 1)) / CGFloat(count))
+            let labelStep = count > 20 ? max(1, count / 6) : 1
+
             HStack(alignment: .bottom, spacing: gap) {
-                ForEach(0..<14, id: \.self) { i in
+                ForEach(0..<data.count, id: \.self) { i in
                     VStack(spacing: 4) {
                         Spacer(minLength: 0)
                         RoundedRectangle(cornerRadius: 2, style: .continuous)
-                            .fill(barColor(index: i, value: data[i].0, hasAny: hasAny))
+                            .fill(barColor(index: i, value: data[i].ms, hasAny: hasAny))
                             .frame(width: barWidth,
-                                   height: hasAny ? max(2, CGFloat(Double(data[i].0) / Double(maxMs)) * 44) : 2)
-                        Text(Fmt.dayNumber(data[i].1))
+                                   height: hasAny ? max(2, CGFloat(Double(data[i].ms) / Double(maxMs)) * 44) : 2)
+                        Text(i % labelStep == 0 || i == data.count - 1 ? data[i].label : "")
                             .font(.system(size: 7))
-                            .foregroundStyle(i == 13 ? C.accent : C.muted)
+                            .foregroundStyle(i == data.count - 1 ? C.accent : C.muted)
                             .lineLimit(1)
                     }
                 }
@@ -118,14 +243,7 @@ struct HistoryScreen: View {
 
     private func barColor(index: Int, value: Int64, hasAny: Bool) -> Color {
         if !hasAny || value == 0 { return C.lineSoft }
-        return index == 13 ? C.accent : C.accent.opacity(0.55)
-    }
-
-    private func dayLabel(_ date: Date) -> String {
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "zh_CN")
-        f.dateFormat = "d"
-        return f.string(from: date)
+        return index == bars.count - 1 ? C.accent : C.accent.opacity(0.55)
     }
 
     private var recordsSection: some View {
@@ -138,6 +256,16 @@ struct HistoryScreen: View {
                 Text("\(store.records.count) 次")
                     .font(.ui(11))
                     .foregroundStyle(C.muted)
+
+                if !store.records.isEmpty {
+                    Button(selecting ? "完成" : "选择") {
+                        selecting.toggle()
+                        if !selecting { selectedIDs.removeAll() }
+                    }
+                    .font(.ui(12, .semibold))
+                    .foregroundStyle(C.accent)
+                    .padding(.leading, 8)
+                }
             }
 
             if store.records.isEmpty {
@@ -161,16 +289,22 @@ struct HistoryScreen: View {
             } else {
                 ForEach(store.records) { record in
                     Button {
-                        selected = record
+                        if selecting {
+                            toggleSelection(record)
+                        } else {
+                            selected = record
+                        }
                     } label: {
                         recordRow(record)
                     }
                     .buttonStyle(.plain)
                     .contextMenu {
-                        Button(role: .destructive) {
-                            store.deleteRecord(record)
-                        } label: {
-                            Label("删除这条记录", systemImage: "trash")
+                        if !selecting {
+                            Button(role: .destructive) {
+                                store.deleteRecord(record)
+                            } label: {
+                                Label("删除这条记录", systemImage: "trash")
+                            }
                         }
                     }
                 }
@@ -178,8 +312,51 @@ struct HistoryScreen: View {
         }
     }
 
+    private var selectionBar: some View {
+        HStack(spacing: 12) {
+            Button("全选") {
+                selectedIDs = Set(store.records.map(\.id))
+            }
+            .font(.ui(12))
+
+            Spacer()
+            Text("已选 \(selectedIDs.count) 条")
+                .font(.ui(12, .semibold))
+                .foregroundStyle(C.sub)
+            Spacer()
+
+            Button(role: .destructive) {
+                showBatchDelete = true
+            } label: {
+                Text("删除")
+                    .font(.ui(12, .semibold))
+            }
+            .disabled(selectedIDs.isEmpty)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+        .background(.ultraThinMaterial)
+        .overlay(alignment: .top) {
+            Rectangle().fill(C.lineSoft).frame(height: 1)
+        }
+    }
+
+    private func toggleSelection(_ record: Record) {
+        if selectedIDs.contains(record.id) {
+            selectedIDs.remove(record.id)
+        } else {
+            selectedIDs.insert(record.id)
+        }
+    }
+
     private func recordRow(_ record: Record) -> some View {
         HStack(spacing: 10) {
+            if selecting {
+                Image(systemName: selectedIDs.contains(record.id) ? "checkmark.circle.fill" : "circle")
+                    .font(.system(size: 20))
+                    .foregroundStyle(selectedIDs.contains(record.id) ? C.accent : C.muted)
+            }
+
             VStack(alignment: .leading, spacing: 5) {
                 Text(record.title)
                     .font(.system(size: 14, weight: .semibold))
@@ -200,9 +377,11 @@ struct HistoryScreen: View {
                 Text("总 \(Fmt.clock(record.totalMs))")
                     .font(.num(14, .semibold))
                     .foregroundStyle(C.text)
-                Image(systemName: "chevron.down")
-                    .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(C.muted)
+                if !selecting {
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(C.muted)
+                }
             }
         }
         .padding(13)

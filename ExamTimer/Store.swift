@@ -2,6 +2,7 @@ import Foundation
 import SwiftUI
 import AudioToolbox
 import UIKit
+import UserNotifications
 
 @MainActor
 final class Store: ObservableObject {
@@ -39,6 +40,35 @@ final class Store: ObservableObject {
         didSet { saveSettings(); syncTick() }
     }
 
+    @Published var tagline: String = "追风赶月莫停留，平芜尽处是春山" {
+        didSet { saveSettings() }
+    }
+
+    @Published var presetLimits: [Int64] = [0, 1_800_000, 3_600_000, 7_200_000] {
+        didSet { saveSettings() }
+    }
+
+    @Published var examAlertOn: Bool = false {
+        didSet { saveSettings(); rescheduleExamAlerts() }
+    }
+    @Published var examAlert15: Bool = false {
+        didSet { saveSettings(); rescheduleExamAlerts() }
+    }
+    @Published var examAlert10: Bool = false {
+        didSet { saveSettings(); rescheduleExamAlerts() }
+    }
+    @Published var examAlert5: Bool = false {
+        didSet { saveSettings(); rescheduleExamAlerts() }
+    }
+    @Published var examAlertIntervalOn: Bool = false {
+        didSet { saveSettings(); rescheduleExamAlerts() }
+    }
+    @Published var examAlertIntervalMinutes: Int = 30 {
+        didSet { saveSettings(); rescheduleExamAlerts() }
+    }
+
+    @Published private(set) var lifetimeMs: Int64 = 0
+
     @Published private(set) var now = Date()
 
     private var baseMs: Int64 = 0
@@ -50,6 +80,9 @@ final class Store: ObservableObject {
     private let recordsURL: URL
     private let settingsURL: URL
     private let draftURL: URL
+    private let statsURL: URL
+    private var countedIDs: Set<String> = []
+    private var examAlertIDs: [String] = []
 
     private struct SettingsData: Codable {
         var theme: String?
@@ -60,6 +93,19 @@ final class Store: ObservableObject {
         var tickVariant: String?
         var customTickName: String?
         var useCustomTick: Bool?
+        var tagline: String?
+        var presetLimits: [Int64]?
+        var examAlertOn: Bool?
+        var examAlert15: Bool?
+        var examAlert10: Bool?
+        var examAlert5: Bool?
+        var examAlertIntervalOn: Bool?
+        var examAlertIntervalMinutes: Int?
+    }
+
+    private struct StatsData: Codable {
+        var lifetimeMs: Int64
+        var countedIDs: [String]
     }
 
     private struct DraftData: Codable {
@@ -76,8 +122,10 @@ final class Store: ObservableObject {
         recordsURL = docs.appendingPathComponent("records.json")
         settingsURL = docs.appendingPathComponent("settings.json")
         draftURL = docs.appendingPathComponent("draft.json")
+        statsURL = docs.appendingPathComponent("stats.json")
         loadSettings()
         loadRecords()
+        loadStats()
         loadDraft()
         restoreLiveActivity()
         installLiveAudioObservers()
@@ -89,17 +137,28 @@ final class Store: ObservableObject {
             Task { @MainActor in
                 self?.refresh()
                 self?.stopTick()
+                self?.cancelExamAlerts()
+                if let self, self.soundOn { SoundPlayer.shared.playMark() }
             }
         }
         center.addObserver(forName: .examLiveResumed, object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor in
                 self?.refresh()
+                self?.rescheduleExamAlerts()
+                if let self, self.soundOn { SoundPlayer.shared.playStart() }
+            }
+        }
+        center.addObserver(forName: .examLiveMarked, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in
+                if let self, self.soundOn { SoundPlayer.shared.playMark() }
             }
         }
         center.addObserver(forName: .examLiveEnded, object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor in
                 self?.stopTick()
+                self?.cancelExamAlerts()
                 SoundPlayer.shared.stopAll()
+                if let self, self.soundOn { SoundPlayer.shared.playEnd() }
             }
         }
     }
@@ -141,6 +200,8 @@ final class Store: ObservableObject {
 
     var isActive: Bool { mode == .running || mode == .paused }
 
+    var effectiveMs: Int64 { records.reduce(0) { $0 + $1.totalMs } }
+
     private var soundsDirectory: URL {
         recordsURL.deletingLastPathComponent().appendingPathComponent("BackgroundSounds", isDirectory: true)
     }
@@ -171,6 +232,7 @@ final class Store: ObservableObject {
         UIApplication.shared.isIdleTimerDisabled = true
         Notifier.request()
         scheduleLimit()
+        rescheduleExamAlerts()
         saveLive()
         if let live = LiveSessionStore.load() {
             LiveActivityManager.start(live.contentState, sessionID: liveID)
@@ -189,6 +251,7 @@ final class Store: ObservableObject {
         UIApplication.shared.isIdleTimerDisabled = false
         SoundPlayer.shared.setTick(on: false, variant: tickVariant, customURL: nil)
         Notifier.cancel()
+        cancelExamAlerts()
         updateLive()
     }
 
@@ -199,6 +262,7 @@ final class Store: ObservableObject {
         mode = .running
         UIApplication.shared.isIdleTimerDisabled = true
         scheduleLimit()
+        rescheduleExamAlerts()
         updateLive()
         syncTick()
         if soundOn { SoundPlayer.shared.playStart() }
@@ -249,6 +313,7 @@ final class Store: ObservableObject {
         LiveActivityManager.end()
         liveID = ""
         Notifier.cancel()
+        cancelExamAlerts()
         clearDraft()
         SoundPlayer.shared.setTick(on: false, variant: tickVariant, customURL: nil)
         if soundOn { SoundPlayer.shared.playEnd() }
@@ -269,6 +334,9 @@ final class Store: ObservableObject {
                             title: title.isEmpty ? "练习 \(Fmt.shortNow())" : title,
                             segs: segments)
         records.insert(record, at: 0)
+        lifetimeMs += record.totalMs
+        countedIDs.insert(record.id)
+        saveStats()
         saveRecords()
         mode = .idle
         flash("已保存到记录")
@@ -296,11 +364,13 @@ final class Store: ObservableObject {
         limitFired = false
         if mode == .running {
             scheduleLimit()
+            rescheduleExamAlerts()
             if limitMs > 0 && elapsedMs >= limitMs {
                 checkLimit()
             }
         } else {
             Notifier.cancel()
+            cancelExamAlerts()
         }
         saveSettings()
     }
@@ -342,6 +412,48 @@ final class Store: ObservableObject {
         flash("记录已清空")
     }
 
+    func deleteRecords(_ ids: Set<String>) {
+        guard !ids.isEmpty else { return }
+        records.removeAll { ids.contains($0.id) }
+        saveRecords()
+        flash("已删除 \(ids.count) 条记录")
+    }
+
+    func resetLifetime() {
+        lifetimeMs = 0
+        countedIDs = Set(records.map(\.id))
+        saveStats()
+        flash("累计专注已重置")
+    }
+
+    @discardableResult
+    func addPreset(minutes: Int) -> Bool {
+        guard minutes > 0, minutes <= 600 else {
+            flash("请输入 1–600 分钟")
+            return false
+        }
+        let ms = Int64(minutes) * 60_000
+        guard !presetLimits.contains(ms) else {
+            flash("这个时长已经存在")
+            return false
+        }
+        guard presetLimits.count < 10 else {
+            flash("最多 10 个常用时长")
+            return false
+        }
+        presetLimits.append(ms)
+        presetLimits.sort { $0 < $1 }
+        return true
+    }
+
+    func removePreset(_ ms: Int64) {
+        guard ms != 0 else {
+            flash("不限时不能删除")
+            return
+        }
+        presetLimits.removeAll { $0 == ms }
+    }
+
     func importRecords(_ data: Data) throws -> Int {
         let list = try JSONDecoder().decode([Record].self, from: data)
         var known = Set(records.map(\.id))
@@ -350,9 +462,14 @@ final class Store: ObservableObject {
             records.append(r)
             known.insert(r.id)
             added += 1
+            if !countedIDs.contains(r.id) {
+                lifetimeMs += r.totalMs
+                countedIDs.insert(r.id)
+            }
         }
         records.sort { $0.date > $1.date }
         saveRecords()
+        if added > 0 { saveStats() }
         return added
     }
 
@@ -454,6 +571,7 @@ final class Store: ObservableObject {
     private func checkLimit() {
         guard limitMs > 0, !limitFired, elapsedMs >= limitMs else { return }
         limitFired = true
+        cancelExamAlerts()
         pause()
         if soundOn { SoundPlayer.shared.playEnd() }
         feedback()
@@ -473,8 +591,61 @@ final class Store: ObservableObject {
         }
     }
 
+    func rescheduleExamAlerts() {
+        cancelExamAlerts()
+        guard examAlertOn, limitMs > 0, mode == .running else { return }
+
+        let remainingMs = limitMs - elapsedMs
+        guard remainingMs > 2_000 else { return }
+
+        let center = UNUserNotificationCenter.current()
+        var index = 0
+
+        func schedule(after seconds: Double, body: String) {
+            guard seconds > 1 else { return }
+            let content = UNMutableNotificationContent()
+            content.title = "考场提醒"
+            content.body = body
+            content.sound = UNNotificationSound(named: UNNotificationSoundName("exam_alert.wav"))
+            let trigger = UNTimeIntervalNotificationTrigger(timeInterval: seconds, repeats: false)
+            let id = "exam.examalert.\(index)"
+            index += 1
+            center.add(UNNotificationRequest(identifier: id, content: content, trigger: trigger))
+            examAlertIDs.append(id)
+        }
+
+        let marks: [(Bool, Int)] = [(examAlert15, 15), (examAlert10, 10), (examAlert5, 5)]
+        for (enabled, minutes) in marks where enabled {
+            let target = Int64(minutes) * 60_000
+            guard limitMs > target else { continue }
+            let delay = Double(remainingMs - target) / 1000
+            schedule(after: delay, body: "还剩 \(minutes) 分钟")
+        }
+
+        if examAlertIntervalOn {
+            let intervalMs = Int64(max(1, examAlertIntervalMinutes)) * 60_000
+            var next = (elapsedMs / intervalMs + 1) * intervalMs
+            var count = 0
+            while next < limitMs - 30_000 && count < 30 {
+                let delay = Double(next - elapsedMs) / 1000
+                schedule(after: delay, body: "已计时 \(next / 60_000) 分钟")
+                next += intervalMs
+                count += 1
+            }
+        }
+    }
+
+    func cancelExamAlerts() {
+        guard !examAlertIDs.isEmpty else { return }
+        let center = UNUserNotificationCenter.current()
+        center.removePendingNotificationRequests(withIdentifiers: examAlertIDs)
+        center.removeDeliveredNotifications(withIdentifiers: examAlertIDs)
+        examAlertIDs.removeAll()
+    }
+
     private func resetSession() {
         Notifier.cancel()
+        cancelExamAlerts()
         clearDraft()
         LiveSessionStore.clear()
         LiveSessionStore.clearPending()
@@ -534,6 +705,24 @@ final class Store: ObservableObject {
         try? FileManager.default.removeItem(at: draftURL)
     }
 
+    private func loadStats() {
+        if let data = try? Data(contentsOf: statsURL),
+           let s = try? JSONDecoder().decode(StatsData.self, from: data) {
+            lifetimeMs = max(0, s.lifetimeMs)
+            countedIDs = Set(s.countedIDs)
+            return
+        }
+        lifetimeMs = effectiveMs
+        countedIDs = Set(records.map(\.id))
+        saveStats()
+    }
+
+    private func saveStats() {
+        let s = StatsData(lifetimeMs: lifetimeMs, countedIDs: Array(countedIDs))
+        guard let data = try? JSONEncoder().encode(s) else { return }
+        try? data.write(to: statsURL, options: .atomic)
+    }
+
     private func loadRecords() {
         guard let data = try? Data(contentsOf: recordsURL),
               let list = try? JSONDecoder().decode([Record].self, from: data) else { return }
@@ -551,7 +740,8 @@ final class Store: ObservableObject {
         }
     }
 
-    private func loadSettings() {        guard let data = try? Data(contentsOf: settingsURL),
+    private func loadSettings() {
+        guard let data = try? Data(contentsOf: settingsURL),
               let s = try? JSONDecoder().decode(SettingsData.self, from: data) else { return }
         theme = ThemeMode(rawValue: s.theme ?? "") ?? .system
         soundOn = s.soundOn ?? true
@@ -561,6 +751,19 @@ final class Store: ObservableObject {
         customTickName = s.customTickName
         useCustomTick = s.useCustomTick ?? false
         if customTickURL == nil { useCustomTick = false }
+        let savedTagline = (s.tagline ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        tagline = savedTagline.isEmpty ? "追风赶月莫停留，平芜尽处是春山" : savedTagline
+
+        var presets = (s.presetLimits ?? []).filter { $0 >= 0 && $0 <= 36_000_000 }
+        if !presets.contains(0) { presets.insert(0, at: 0) }
+        presetLimits = Array(Set(presets)).sorted()
+
+        examAlertOn = s.examAlertOn ?? false
+        examAlert15 = s.examAlert15 ?? false
+        examAlert10 = s.examAlert10 ?? false
+        examAlert5 = s.examAlert5 ?? false
+        examAlertIntervalOn = s.examAlertIntervalOn ?? false
+        examAlertIntervalMinutes = min(120, max(1, s.examAlertIntervalMinutes ?? 30))
         limitMs = max(0, s.limitMs ?? 0)
     }
 
@@ -572,7 +775,15 @@ final class Store: ObservableObject {
                              tickOn: tickOn,
                              tickVariant: tickVariant.rawValue,
                              customTickName: customTickName,
-                             useCustomTick: useCustomTick)
+                             useCustomTick: useCustomTick,
+                             tagline: tagline,
+                             presetLimits: presetLimits,
+                             examAlertOn: examAlertOn,
+                             examAlert15: examAlert15,
+                             examAlert10: examAlert10,
+                             examAlert5: examAlert5,
+                             examAlertIntervalOn: examAlertIntervalOn,
+                             examAlertIntervalMinutes: examAlertIntervalMinutes)
         guard let data = try? JSONEncoder().encode(s) else { return }
         try? data.write(to: settingsURL, options: .atomic)
     }

@@ -1,10 +1,15 @@
 import SwiftUI
+import UserNotifications
 
 @main
 @MainActor
 struct ExamTimerApp: App {
     @StateObject private var store = Store()
     @Environment(\.scenePhase) private var scenePhase
+
+    init() {
+        UNUserNotificationCenter.current().delegate = NotificationDelegate.shared
+    }
 
     var body: some Scene {
         WindowGroup {
