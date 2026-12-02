@@ -20,6 +20,8 @@ final class SoundPlayer {
     static let shared = SoundPlayer()
 
     private var tickPlayers: [TickVariant: AVAudioPlayer] = [:]
+    private var customPlayer: AVAudioPlayer?
+    private var customURL: URL?
     private var startPlayer: AVAudioPlayer?
     private var markPlayer: AVAudioPlayer?
     private var endPlayer: AVAudioPlayer?
@@ -1645,26 +1647,76 @@ final class SoundPlayer {
         return player
     }
 
-    func setTick(on: Bool, variant: TickVariant) {
-        for (_, player) in tickPlayers {
-            player.stop()
+    func setTick(on: Bool, variant: TickVariant, customURL: URL?) {
+        stopAllTicks()
+        guard on else { return }
+
+        if let customURL, let player = loadCustom(customURL) {
+            player.numberOfLoops = -1
             player.currentTime = 0
+            player.play()
+            return
         }
-        guard on, let player = tickPlayers[variant] else { return }
+
+        guard let player = tickPlayers[variant] else { return }
         player.numberOfLoops = -1
         player.currentTime = 0
         player.play()
     }
 
-    func playTickSample(_ variant: TickVariant) {
-        for (_, player) in tickPlayers {
-            player.stop()
+    func playTickSample(variant: TickVariant, customURL: URL?) {
+        stopAllTicks()
+
+        if let customURL, let player = loadCustom(customURL) {
+            player.numberOfLoops = 0
             player.currentTime = 0
+            player.play()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
+                player.stop()
+                player.currentTime = 0
+            }
+            return
         }
+
         guard let player = tickPlayers[variant] else { return }
         player.numberOfLoops = 0
         player.currentTime = 0
         player.play()
+    }
+
+    private func stopAllTicks() {
+        for (_, player) in tickPlayers {
+            player.stop()
+            player.currentTime = 0
+        }
+        customPlayer?.stop()
+        customPlayer?.currentTime = 0
+    }
+
+    private func loadCustom(_ url: URL) -> AVAudioPlayer? {
+        if url == customURL, let player = customPlayer {
+            return player
+        }
+        customPlayer?.stop()
+        customPlayer = nil
+        customURL = nil
+        guard let player = try? AVAudioPlayer(contentsOf: url) else { return nil }
+        player.numberOfLoops = -1
+        player.volume = 0.45
+        player.prepareToPlay()
+        customPlayer = player
+        customURL = url
+        return player
+    }
+
+    static func canPlay(_ url: URL) -> Bool {
+        (try? AVAudioPlayer(contentsOf: url)) != nil
+    }
+
+    func invalidateCustom() {
+        customPlayer?.stop()
+        customPlayer = nil
+        customURL = nil
     }
 
     func playStart() {
@@ -1687,5 +1739,6 @@ final class SoundPlayer {
         markPlayer?.stop()
         endPlayer?.stop()
         for (_, player) in tickPlayers { player.stop() }
+        customPlayer?.stop()
     }
 }

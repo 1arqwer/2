@@ -127,3 +127,9 @@ enum LiveFmt {
         return String(format: "%02d:%02d", m, s)
     }
 }
+
+extension Notification.Name {
+    static let examLivePaused = Notification.Name("ExamTimerLivePaused")
+    static let examLiveResumed = Notification.Name("ExamTimerLiveResumed")
+    static let examLiveEnded = Notification.Name("ExamTimerLiveEnded")
+}

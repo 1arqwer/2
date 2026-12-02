@@ -89,7 +89,7 @@ private struct LockScreenView: View {
     let state: TimerActivityAttributes.ContentState
 
     var body: some View {
-        VStack(spacing: 11) {
+        VStack(spacing: 9) {
             HStack(spacing: 8) {
                 Text(state.title)
                     .font(.system(size: 13, weight: .semibold))
@@ -127,34 +127,34 @@ private struct LockScreenView: View {
                     .tint(LiveTheme.accent)
             }
 
-            Button(intent: MarkTimerIntent()) {
-                Label("记一段", systemImage: "plus.circle.fill")
-                    .font(.system(size: 14, weight: .semibold))
-                    .frame(maxWidth: .infinity, minHeight: 36)
-            }
-            .buttonStyle(.borderedProminent)
-            .tint(LiveTheme.accent)
-
             HStack(spacing: 8) {
+                Button(intent: MarkTimerIntent()) {
+                    Label("记一段", systemImage: "plus.circle.fill")
+                        .font(.system(size: 13, weight: .semibold))
+                        .frame(maxWidth: .infinity, minHeight: 34)
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(LiveTheme.accent)
+                .layoutPriority(2)
+
                 Button(intent: TogglePauseIntent()) {
-                    Label(state.isPaused ? "继续" : "暂停",
-                          systemImage: state.isPaused ? "play.fill" : "pause.fill")
+                    Text(state.isPaused ? "继续" : "暂停")
                         .font(.system(size: 12, weight: .semibold))
-                        .frame(maxWidth: .infinity, minHeight: 32)
+                        .frame(width: 56, minHeight: 34)
                 }
                 .buttonStyle(.borderedProminent)
                 .tint(LiveTheme.accent)
 
                 Button(intent: EndTimerIntent()) {
-                    Label("结束", systemImage: "stop.fill")
+                    Text("结束")
                         .font(.system(size: 12, weight: .semibold))
-                        .frame(maxWidth: .infinity, minHeight: 32)
+                        .frame(width: 56, minHeight: 34)
                 }
                 .buttonStyle(.bordered)
                 .tint(LiveTheme.danger)
             }
         }
-        .padding(14)
+        .padding(12)
     }
 
     private var progress: Double {

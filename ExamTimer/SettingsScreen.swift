@@ -5,10 +5,15 @@ struct SettingsScreen: View {
     @EnvironmentObject private var store: Store
     @Environment(\.dismiss) private var dismiss
 
-    @State private var showImport = false
+    @State private var showFileImporter = false
+    @State private var importKind: ImportKind = .records
     @State private var showClear = false
     @State private var message: String?
     @State private var exportURL: URL?
+
+    private enum ImportKind {
+        case records, sound
+    }
 
     var body: some View {
         NavigationStack {
@@ -35,10 +40,11 @@ struct SettingsScreen: View {
             .onChange(of: store.records.count) { _, _ in
                 exportURL = store.makeExportFile()
             }
-            .fileImporter(isPresented: $showImport,
-                          allowedContentTypes: [.json]) { result in
+            .fileImporter(isPresented: $showFileImporter,
+                          allowedContentTypes: importKind == .records ? [.json] : [.audio]) { result in
                 handleImport(result)
-            }            .confirmationDialog("清空所有记录？", isPresented: $showClear, titleVisibility: .visible) {
+            }
+            .confirmationDialog("清空所有记录？", isPresented: $showClear, titleVisibility: .visible) {
                 Button("清空", role: .destructive) {
                     store.clearRecords()
                     exportURL = store.makeExportFile()
@@ -132,7 +138,7 @@ struct SettingsScreen: View {
                                 .font(.ui(13))
                                 .foregroundStyle(C.text)
                             Spacer()
-                            if store.tickVariant == variant {
+                            if !store.useCustomTick && store.tickVariant == variant {
                                 Image(systemName: "checkmark.circle.fill")
                                     .font(.system(size: 18))
                                     .foregroundStyle(C.accent)
@@ -146,6 +152,59 @@ struct SettingsScreen: View {
                     }
                     .padding(.vertical, 2)
                 }
+
+                if let name = store.customTickName {
+                    HStack(spacing: 10) {
+                        Button {
+                            store.previewCustomTick()
+                        } label: {
+                            Image(systemName: "play.circle.fill")
+                                .font(.system(size: 20))
+                                .foregroundStyle(C.accent)
+                        }
+                        .buttonStyle(.plain)
+
+                        Button {
+                            store.selectCustomTick()
+                        } label: {
+                            Text("自定义：\(name)")
+                                .font(.ui(13))
+                                .foregroundStyle(C.text)
+                                .lineLimit(1)
+                            Spacer()
+                            if store.useCustomTick {
+                                Image(systemName: "checkmark.circle.fill")
+                                    .font(.system(size: 18))
+                                    .foregroundStyle(C.accent)
+                            } else {
+                                Image(systemName: "circle")
+                                    .font(.system(size: 18))
+                                    .foregroundStyle(C.line)
+                            }
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    .padding(.vertical, 2)
+
+                    Button {
+                        store.removeCustomTick()
+                    } label: {
+                        Text("删除自定义背景音")
+                            .font(.ui(11))
+                            .foregroundStyle(C.danger)
+                    }
+                    .buttonStyle(.plain)
+                }
+
+                Button {
+                    importKind = .sound
+                    showFileImporter = true
+                } label: {
+                    Label("导入自定义背景音", systemImage: "square.and.arrow.down")
+                        .font(.ui(12))
+                        .foregroundStyle(C.accent)
+                }
+                .buttonStyle(.plain)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -159,7 +218,8 @@ struct SettingsScreen: View {
                 .foregroundStyle(C.text)
 
             Button {
-                showImport = true
+                importKind = .records
+                showFileImporter = true
             } label: {
                 HStack {
                     Image(systemName: "square.and.arrow.down")
@@ -237,15 +297,25 @@ struct SettingsScreen: View {
     private func handleImport(_ result: Result<URL, Error>) {
         switch result {
         case .success(let url):
-            let access = url.startAccessingSecurityScopedResource()
-            defer { if access { url.stopAccessingSecurityScopedResource() } }
-            do {
-                let data = try Data(contentsOf: url)
-                let count = try store.importRecords(data)
-                exportURL = store.makeExportFile()
-                message = count > 0 ? "已导入 \(count) 条记录" : "没有新增记录（可能已存在）"
-            } catch {
-                message = "导入失败：文件不是有效的 records.json"
+            switch importKind {
+            case .records:
+                let access = url.startAccessingSecurityScopedResource()
+                defer { if access { url.stopAccessingSecurityScopedResource() } }
+                do {
+                    let data = try Data(contentsOf: url)
+                    let count = try store.importRecords(data)
+                    exportURL = store.makeExportFile()
+                    message = count > 0 ? "已导入 \(count) 条记录" : "没有新增记录（可能已存在）"
+                } catch {
+                    message = "导入失败：文件不是有效的 records.json"
+                }
+            case .sound:
+                do {
+                    try store.importCustomTick(from: url)
+                    message = "已导入背景音：\(url.lastPathComponent)"
+                } catch {
+                    message = "导入背景音失败：\(error.localizedDescription)"
+                }
             }
         case .failure:
             message = "没有选择文件"

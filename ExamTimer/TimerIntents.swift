@@ -28,6 +28,10 @@ struct TogglePauseIntent: LiveActivityIntent {
         session.savedAt = Date()
         LiveSessionStore.save(session)
         await updateActivities(session)
+        NotificationCenter.default.post(
+            name: session.isPaused ? .examLivePaused : .examLiveResumed,
+            object: nil
+        )
         return .result()
     }
 }
@@ -58,6 +62,7 @@ struct EndTimerIntent: LiveActivityIntent {
         LiveSessionStore.savePending(pending)
         LiveSessionStore.clear()
         LiveNotifier.cancel()
+        NotificationCenter.default.post(name: .examLiveEnded, object: nil)
         await endAllActivities()
         return .result()
     }

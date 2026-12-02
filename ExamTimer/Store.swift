@@ -32,6 +32,12 @@ final class Store: ObservableObject {
     @Published var tickVariant: TickVariant = .wooden {
         didSet { saveSettings(); syncTick() }
     }
+    @Published var customTickName: String? {
+        didSet { saveSettings() }
+    }
+    @Published var useCustomTick: Bool = false {
+        didSet { saveSettings(); syncTick() }
+    }
 
     @Published private(set) var now = Date()
 
@@ -52,6 +58,8 @@ final class Store: ObservableObject {
         var limitMs: Int64?
         var tickOn: Bool?
         var tickVariant: String?
+        var customTickName: String?
+        var useCustomTick: Bool?
     }
 
     private struct DraftData: Codable {
@@ -72,6 +80,28 @@ final class Store: ObservableObject {
         loadRecords()
         loadDraft()
         restoreLiveActivity()
+        installLiveAudioObservers()
+    }
+
+    private func installLiveAudioObservers() {
+        let center = NotificationCenter.default
+        center.addObserver(forName: .examLivePaused, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in
+                self?.refresh()
+                self?.stopTick()
+            }
+        }
+        center.addObserver(forName: .examLiveResumed, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in
+                self?.refresh()
+            }
+        }
+        center.addObserver(forName: .examLiveEnded, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in
+                self?.stopTick()
+                SoundPlayer.shared.stopAll()
+            }
+        }
     }
 
     // MARK: - Derived
@@ -111,6 +141,16 @@ final class Store: ObservableObject {
 
     var isActive: Bool { mode == .running || mode == .paused }
 
+    private var soundsDirectory: URL {
+        recordsURL.deletingLastPathComponent().appendingPathComponent("BackgroundSounds", isDirectory: true)
+    }
+
+    private var customTickURL: URL? {
+        guard let name = customTickName, !name.isEmpty else { return nil }
+        let url = soundsDirectory.appendingPathComponent(name)
+        return FileManager.default.fileExists(atPath: url.path) ? url : nil
+    }
+
     // MARK: - Timer actions
 
     func start() {
@@ -147,7 +187,7 @@ final class Store: ObservableObject {
         runStart = nil
         mode = .paused
         UIApplication.shared.isIdleTimerDisabled = false
-        SoundPlayer.shared.setTick(on: false, variant: tickVariant)
+        SoundPlayer.shared.setTick(on: false, variant: tickVariant, customURL: nil)
         Notifier.cancel()
         updateLive()
     }
@@ -210,7 +250,7 @@ final class Store: ObservableObject {
         liveID = ""
         Notifier.cancel()
         clearDraft()
-        SoundPlayer.shared.setTick(on: false, variant: tickVariant)
+        SoundPlayer.shared.setTick(on: false, variant: tickVariant, customURL: nil)
         if soundOn { SoundPlayer.shared.playEnd() }
         UIApplication.shared.isIdleTimerDisabled = false
         mode = .review
@@ -441,7 +481,7 @@ final class Store: ObservableObject {
         LiveActivityManager.end()
         liveID = ""
         restoredDraft = false
-        SoundPlayer.shared.setTick(on: false, variant: tickVariant)
+        SoundPlayer.shared.setTick(on: false, variant: tickVariant, customURL: nil)
         UIApplication.shared.isIdleTimerDisabled = false
         baseMs = 0
         runStart = nil
@@ -518,6 +558,9 @@ final class Store: ObservableObject {
         hapticsOn = s.hapticsOn ?? true
         tickOn = s.tickOn ?? false
         tickVariant = TickVariant(rawValue: s.tickVariant ?? "") ?? .wooden
+        customTickName = s.customTickName
+        useCustomTick = s.useCustomTick ?? false
+        if customTickURL == nil { useCustomTick = false }
         limitMs = max(0, s.limitMs ?? 0)
     }
 
@@ -527,7 +570,9 @@ final class Store: ObservableObject {
                              hapticsOn: hapticsOn,
                              limitMs: limitMs,
                              tickOn: tickOn,
-                             tickVariant: tickVariant.rawValue)
+                             tickVariant: tickVariant.rawValue,
+                             customTickName: customTickName,
+                             useCustomTick: useCustomTick)
         guard let data = try? JSONEncoder().encode(s) else { return }
         try? data.write(to: settingsURL, options: .atomic)
     }
@@ -541,19 +586,76 @@ final class Store: ObservableObject {
     }
 
     func syncTick() {
-        SoundPlayer.shared.setTick(on: soundOn && tickOn && mode == .running, variant: tickVariant)
+        SoundPlayer.shared.setTick(
+            on: soundOn && tickOn && mode == .running,
+            variant: tickVariant,
+            customURL: useCustomTick ? customTickURL : nil
+        )
     }
 
     func stopTick() {
-        SoundPlayer.shared.setTick(on: false, variant: tickVariant)
+        SoundPlayer.shared.setTick(on: false, variant: tickVariant, customURL: nil)
     }
 
     func setTickVariant(_ variant: TickVariant) {
+        useCustomTick = false
         tickVariant = variant
     }
 
     func previewTick(_ variant: TickVariant) {
-        SoundPlayer.shared.playTickSample(variant)
+        SoundPlayer.shared.playTickSample(variant: variant, customURL: nil)
+    }
+
+    func previewCustomTick() {
+        guard let url = customTickURL else { return }
+        SoundPlayer.shared.playTickSample(variant: tickVariant, customURL: url)
+    }
+
+    func selectCustomTick() {
+        guard customTickURL != nil else {
+            flash("还没有导入自定义背景音")
+            return
+        }
+        useCustomTick = true
+    }
+
+    func importCustomTick(from url: URL) throws {
+        let access = url.startAccessingSecurityScopedResource()
+        defer { if access { url.stopAccessingSecurityScopedResource() } }
+
+        let name = url.lastPathComponent
+        guard !name.isEmpty else {
+            throw NSError(domain: "ExamTimer", code: 1,
+                          userInfo: [NSLocalizedDescriptionKey: "文件名无效"])
+        }
+
+        try FileManager.default.createDirectory(at: soundsDirectory, withIntermediateDirectories: true)
+        let dest = soundsDirectory.appendingPathComponent(name)
+        if FileManager.default.fileExists(atPath: dest.path) {
+            try FileManager.default.removeItem(at: dest)
+        }
+        try FileManager.default.copyItem(at: url, to: dest)
+
+        guard SoundPlayer.canPlay(dest) else {
+            try? FileManager.default.removeItem(at: dest)
+            throw NSError(domain: "ExamTimer", code: 2,
+                          userInfo: [NSLocalizedDescriptionKey: "无法读取这个音频文件，请换 mp3 / m4a / wav"])
+        }
+
+        customTickName = name
+        useCustomTick = true
+        SoundPlayer.shared.invalidateCustom()
+        syncTick()
+    }
+
+    func removeCustomTick() {
+        SoundPlayer.shared.invalidateCustom()
+        if let name = customTickName {
+            try? FileManager.default.removeItem(at: soundsDirectory.appendingPathComponent(name))
+        }
+        customTickName = nil
+        useCustomTick = false
+        syncTick()
     }
 
     func flash(_ text: String) {
