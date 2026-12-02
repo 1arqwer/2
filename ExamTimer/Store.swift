@@ -391,6 +391,9 @@ final class Store: ObservableObject {
         }
         if mode == .running { checkLimit() }
         syncTick()
+        if mode == .running || mode == .paused {
+            updateLive()
+        }
     }
 
     func tick() {
@@ -508,7 +511,7 @@ final class Store: ObservableObject {
         guard mode == .running || mode == .paused else { return }
         saveLive()
         guard let live = LiveSessionStore.load() else { return }
-        LiveActivityManager.update(live.contentState)
+        LiveActivityManager.update(live.contentState, sessionID: live.id)
     }
 
     private func restoreLiveActivity() {
