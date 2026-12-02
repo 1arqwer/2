@@ -87,8 +87,20 @@ private struct TimerText: View {
 
 private struct LockScreenView: View {
     let state: TimerActivityAttributes.ContentState
+    @Environment(\.isLuminanceReduced) private var aod
 
     var body: some View {
+        Group {
+            if aod {
+                aodView
+            } else {
+                normalView
+            }
+        }
+        .padding(12)
+    }
+
+    private var normalView: some View {
         VStack(spacing: 9) {
             HStack(spacing: 8) {
                 Text(state.title)
@@ -154,7 +166,65 @@ private struct LockScreenView: View {
                 .tint(LiveTheme.danger)
             }
         }
-        .padding(12)
+    }
+
+    private var aodView: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                Text(state.title)
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(LiveTheme.text)
+                    .lineLimit(1)
+
+                Spacer(minLength: 6)
+
+                Text(state.isPaused ? "已暂停" : "进行中")
+                    .font(.system(size: 10, weight: .medium))
+                    .foregroundStyle(state.isPaused ? LiveTheme.warn : LiveTheme.accent)
+            }
+
+            if state.isPaused {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text("已暂停")
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(LiveTheme.sub)
+                    Spacer(minLength: 6)
+                    Text(LiveFmt.clock(state.elapsedMs))
+                        .font(.system(size: 32, weight: .bold, design: .rounded).monospacedDigit())
+                        .foregroundStyle(LiveTheme.text)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                }
+            } else {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text("已专注")
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(LiveTheme.sub)
+                    Text(state.startedAt, style: .relative)
+                        .font(.system(size: 30, weight: .bold, design: .rounded).monospacedDigit())
+                        .foregroundStyle(LiveTheme.text)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.55)
+                }
+
+                HStack(spacing: 2) {
+                    Text(state.startedAt, format: .dateTime.hour().minute())
+                    Text("开始")
+                }
+                .font(.system(size: 10))
+                .foregroundStyle(LiveTheme.sub)
+            }
+
+            HStack(spacing: 8) {
+                Text(state.segmentLabel)
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(LiveTheme.text)
+                Spacer(minLength: 6)
+                Text("\(state.segmentCount) 段")
+                    .font(.system(size: 10))
+                    .foregroundStyle(LiveTheme.sub)
+            }
+        }
     }
 
     private var progress: Double {
