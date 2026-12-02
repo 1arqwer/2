@@ -182,9 +182,12 @@ struct HistoryScreen: View {
 
         var months: [Date] = []
         var cursor = earliest
-        while cursor <= currentMonth && months.count < 36 {
+        while cursor <= currentMonth && months.count < 600 {
             months.append(cursor)
             cursor = cal.date(byAdding: .month, value: 1, to: cursor) ?? currentMonth.addingTimeInterval(1)
+        }
+        if months.count > 36 {
+            months = Array(months.suffix(36))
         }
         if months.isEmpty { months = [currentMonth] }
 
