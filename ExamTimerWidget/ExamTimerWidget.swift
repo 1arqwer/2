@@ -140,7 +140,7 @@ private struct LockScreenView: View {
                 Button(intent: TogglePauseIntent()) {
                     Text(state.isPaused ? "继续" : "暂停")
                         .font(.system(size: 12, weight: .semibold))
-                        .frame(width: 56, minHeight: 34)
+                        .frame(width: 56, height: 34)
                 }
                 .buttonStyle(.borderedProminent)
                 .tint(LiveTheme.accent)
@@ -148,7 +148,7 @@ private struct LockScreenView: View {
                 Button(intent: EndTimerIntent()) {
                     Text("结束")
                         .font(.system(size: 12, weight: .semibold))
-                        .frame(width: 56, minHeight: 34)
+                        .frame(width: 56, height: 34)
                 }
                 .buttonStyle(.bordered)
                 .tint(LiveTheme.danger)
