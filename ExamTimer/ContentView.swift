@@ -5,10 +5,47 @@ struct ContentView: View {
     @EnvironmentObject private var store: Store
     @State private var tab: Tab = .timer
     @State private var showSettings = false
+    @State private var immersive = false
+    @State private var manualLandscape = false
 
     enum Tab { case timer, history }
 
     var body: some View {
+        GeometryReader { geo in
+            Group {
+                if immersive {
+                    ImmersiveTimerView(onExit: exitImmersive)
+                } else {
+                    normalContent
+                }
+            }
+            .onChange(of: geo.size) { _, size in
+                handleGeometry(size)
+            }
+        }
+        .onAppear {
+            updateOrientationPolicy()
+        }
+        .onChange(of: store.mode) { _, _ in
+            updateOrientationPolicy()
+        }
+        .onChange(of: tab) { _, _ in
+            updateOrientationPolicy()
+        }
+        .onChange(of: store.immersiveAuto) { _, _ in
+            updateOrientationPolicy()
+        }
+        .sheet(isPresented: $showSettings) {
+            SettingsScreen().environmentObject(store)
+        }
+        .preferredColorScheme(store.theme.scheme)
+        .tint(C.accent)
+        .onReceive(Timer.publish(every: 0.25, on: .main, in: .common).autoconnect()) { _ in
+            store.tick()
+        }
+    }
+
+    private var normalContent: some View {
         ZStack(alignment: .top) {
             C.bg.ignoresSafeArea()
 
@@ -21,7 +58,7 @@ struct ContentView: View {
                     tabBar
                     Group {
                         if tab == .timer {
-                            TimerScreen()
+                            TimerScreen(onImmersive: requestImmersive)
                         } else {
                             HistoryScreen()
                         }
@@ -29,11 +66,6 @@ struct ContentView: View {
                 }
             }
         }
-        .sheet(isPresented: $showSettings) {
-            SettingsScreen().environmentObject(store)
-        }
-        .preferredColorScheme(store.theme.scheme)
-        .tint(C.accent)
         .overlay(alignment: .bottom) {
             if let toast = store.toast {
                 Text(toast)
@@ -48,8 +80,67 @@ struct ContentView: View {
             }
         }
         .animation(.easeInOut(duration: 0.2), value: store.toast)
-        .onReceive(Timer.publish(every: 0.25, on: .main, in: .common).autoconnect()) { _ in
-            store.tick()
+    }
+
+    private func requestImmersive() {
+        guard store.isActive else {
+            store.flash("先开始计时，再进入沉浸横屏")
+            return
+        }
+
+        if OrientationSupport.isLandscape {
+            withAnimation(.easeInOut(duration: 0.2)) { immersive = true }
+            return
+        }
+
+        manualLandscape = true
+        OrientationSupport.set(.allButUpsideDown, request: .landscape) { success in
+            if !success {
+                manualLandscape = false
+                OrientationSupport.set(.portrait, request: .portrait)
+                store.flash("请关闭竖屏方向锁定后再试")
+            }
+        }
+    }
+
+    private func exitImmersive() {
+        withAnimation(.easeInOut(duration: 0.2)) { immersive = false }
+        manualLandscape = false
+        OrientationSupport.set(.portrait, request: .portrait)
+    }
+
+    private func handleGeometry(_ size: CGSize) {
+        let landscape = size.width > size.height
+
+        if landscape {
+            if store.isActive, tab == .timer, !immersive,
+               store.immersiveAuto || manualLandscape {
+                withAnimation(.easeInOut(duration: 0.2)) { immersive = true }
+                OrientationSupport.set(.allButUpsideDown)
+            }
+        } else if immersive {
+            immersive = false
+            manualLandscape = false
+            OrientationSupport.set(.portrait)
+        }
+    }
+
+    private func updateOrientationPolicy() {
+        if !store.isActive || tab != .timer {
+            if immersive {
+                exitImmersive()
+            } else {
+                OrientationSupport.set(.portrait)
+            }
+            return
+        }
+
+        if immersive {
+            OrientationSupport.set(.allButUpsideDown)
+        } else if store.immersiveAuto || manualLandscape {
+            OrientationSupport.set(.allButUpsideDown)
+        } else {
+            OrientationSupport.set(.portrait)
         }
     }
 
