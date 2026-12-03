@@ -4,6 +4,7 @@ import UserNotifications
 @main
 @MainActor
 struct ExamTimerApp: App {
+    @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @StateObject private var store = Store()
     @Environment(\.scenePhase) private var scenePhase
 
