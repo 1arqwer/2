@@ -2,6 +2,7 @@ import SwiftUI
 
 struct TimerScreen: View {
     @EnvironmentObject private var store: Store
+    var onImmersive: (() -> Void)? = nil
     @State private var showCustom = false
     @State private var customText = ""
 
@@ -34,6 +35,9 @@ struct TimerScreen: View {
                 ring
                 limitChips
                 controls
+                if store.isActive {
+                    immersiveEntry
+                }
                 stats
                 segmentSection
                 Text("数据保存在本机 · 可在设置里导入电脑记录")
@@ -206,6 +210,30 @@ struct TimerScreen: View {
                 }
             }
         }
+    }
+
+    private var immersiveEntry: some View {
+        Button {
+            onImmersive?()
+        } label: {
+            HStack(spacing: 7) {
+                Image(systemName: "rectangle.landscape")
+                    .font(.system(size: 12, weight: .semibold))
+                Text("进入沉浸横屏")
+                    .font(.ui(12, .medium))
+                Image(systemName: "arrow.up.left.and.arrow.down.right")
+                    .font(.system(size: 9, weight: .semibold))
+                    .opacity(0.5)
+            }
+            .foregroundStyle(C.sub)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 9)
+            .background(C.surface)
+            .clipShape(Capsule())
+            .overlay(Capsule().stroke(C.lineSoft, lineWidth: 1))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("进入沉浸横屏")
     }
 
     private func iconButton(_ icon: String, _ label: String, action: @escaping () -> Void) -> some View {
