@@ -165,6 +165,14 @@ struct SettingsScreen: View {
 
             Rectangle().fill(C.lineSoft).frame(height: 1)
 
+            Toggle(isOn: $store.immersiveAuto) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("横屏自动沉浸").font(.ui(13)).foregroundStyle(C.text)
+                    Text("计时中旋转到横屏时，自动进入沉浸界面").font(.ui(10)).foregroundStyle(C.muted)
+                }
+            }
+            .tint(C.accent)
+
             Toggle(isOn: $store.examAlertOn) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("考场提醒").font(.ui(13)).foregroundStyle(C.text)
