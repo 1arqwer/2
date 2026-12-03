@@ -44,6 +44,10 @@ final class Store: ObservableObject {
         didSet { saveSettings() }
     }
 
+    @Published var immersiveAuto: Bool = true {
+        didSet { saveSettings() }
+    }
+
     @Published var presetLimits: [Int64] = [0, 1_800_000, 3_600_000, 7_200_000] {
         didSet { saveSettings() }
     }
@@ -95,6 +99,7 @@ final class Store: ObservableObject {
         var useCustomTick: Bool?
         var tagline: String?
         var presetLimits: [Int64]?
+        var immersiveAuto: Bool?
         var examAlertOn: Bool?
         var examAlert15: Bool?
         var examAlert10: Bool?
@@ -756,6 +761,7 @@ final class Store: ObservableObject {
         if customTickURL == nil { useCustomTick = false }
         let savedTagline = (s.tagline ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         tagline = savedTagline.isEmpty ? "追风赶月莫停留，平芜尽处是春山" : savedTagline
+        immersiveAuto = s.immersiveAuto ?? true
 
         var presets = (s.presetLimits ?? []).filter { $0 >= 0 && $0 <= 36_000_000 }
         if !presets.contains(0) { presets.insert(0, at: 0) }
@@ -781,6 +787,7 @@ final class Store: ObservableObject {
                              useCustomTick: useCustomTick,
                              tagline: tagline,
                              presetLimits: presetLimits,
+                             immersiveAuto: immersiveAuto,
                              examAlertOn: examAlertOn,
                              examAlert15: examAlert15,
                              examAlert10: examAlert10,
