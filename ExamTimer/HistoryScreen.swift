@@ -401,6 +401,7 @@ struct RecordDetail: View {
     @EnvironmentObject private var store: Store
     @Environment(\.dismiss) private var dismiss
     let record: Record
+    @State private var expandedParts: Set<Int> = []
 
     var body: some View {
         NavigationStack {
@@ -431,27 +432,87 @@ struct RecordDetail: View {
                     VStack(spacing: 6) {
                         ForEach(record.segs.indices, id: \.self) { i in
                             let seg = record.segs[i]
-                            HStack(spacing: 10) {
-                                Text("#\(i + 1)")
-                                    .font(.num(10, .bold))
-                                    .foregroundStyle(C.muted)
-                                    .frame(width: 30, alignment: .leading)
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(seg.label)
-                                        .font(.ui(13))
+                            let parts = seg.parts ?? []
+                            VStack(spacing: 0) {
+                                HStack(spacing: 10) {
+                                    Text("#\(i + 1)")
+                                        .font(.num(10, .bold))
+                                        .foregroundStyle(C.muted)
+                                        .frame(width: 30, alignment: .leading)
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(seg.label)
+                                            .font(.ui(13))
+                                            .foregroundStyle(C.text)
+                                        if !parts.isEmpty {
+                                            Text("由 \(parts.count) 段合并")
+                                                .font(.ui(9))
+                                                .foregroundStyle(C.muted)
+                                        }
+                                    }
+                                    Spacer()
+                                    Text(Fmt.seg(seg.ms))
+                                        .font(.num(13))
                                         .foregroundStyle(C.text)
-                                    if let parts = seg.parts, !parts.isEmpty {
-                                        Text("由 \(parts.count) 段合并")
-                                            .font(.ui(9))
-                                            .foregroundStyle(C.muted)
+                                }
+                                .padding(12)
+
+                                if !parts.isEmpty {
+                                    Rectangle().fill(C.lineSoft).frame(height: 1)
+                                        .padding(.horizontal, 12)
+
+                                    Button {
+                                        withAnimation(.easeInOut(duration: 0.18)) {
+                                            if expandedParts.contains(i) {
+                                                expandedParts.remove(i)
+                                            } else {
+                                                expandedParts.insert(i)
+                                            }
+                                        }
+                                    } label: {
+                                        HStack(spacing: 7) {
+                                            Image(systemName: "square.stack.3d.up")
+                                                .font(.system(size: 11, weight: .medium))
+                                            Text(expandedParts.contains(i) ? "收起合并前明细" : "查看合并前 \(parts.count) 段")
+                                                .font(.ui(11, .medium))
+                                            Spacer()
+                                            Image(systemName: expandedParts.contains(i) ? "chevron.up" : "chevron.down")
+                                                .font(.system(size: 10, weight: .semibold))
+                                        }
+                                        .foregroundStyle(C.accent)
+                                        .padding(.horizontal, 12)
+                                        .padding(.vertical, 9)
+                                    }
+                                    .buttonStyle(.plain)
+
+                                    if expandedParts.contains(i) {
+                                        VStack(spacing: 5) {
+                                            ForEach(parts.indices, id: \.self) { j in
+                                                let part = parts[j]
+                                                HStack(spacing: 8) {
+                                                    Circle()
+                                                        .fill(C.accent.opacity(0.55))
+                                                        .frame(width: 5, height: 5)
+                                                    Text(part.label.isEmpty ? "第 \(j + 1) 段" : part.label)
+                                                        .font(.ui(11))
+                                                        .foregroundStyle(C.sub)
+                                                        .lineLimit(1)
+                                                    Spacer(minLength: 8)
+                                                    Text(Fmt.seg(part.ms))
+                                                        .font(.num(11, .medium))
+                                                        .foregroundStyle(C.text)
+                                                }
+                                                .padding(.horizontal, 10)
+                                                .padding(.vertical, 6)
+                                                .background(C.field)
+                                                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                                            }
+                                        }
+                                        .padding(.horizontal, 12)
+                                        .padding(.bottom, 10)
+                                        .transition(.opacity.combined(with: .move(edge: .top)))
                                     }
                                 }
-                                Spacer()
-                                Text(Fmt.seg(seg.ms))
-                                    .font(.num(13))
-                                    .foregroundStyle(C.text)
                             }
-                            .padding(12)
                             .background(C.surface)
                             .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                             .overlay(
