@@ -226,7 +226,7 @@ struct ReviewScreen: View {
         var parts: [Part] = []
         var total: Int64 = 0
         for i in idx {
-            parts.append(Part(label: store.segments[i].label, ms: store.segments[i].ms))
+            appendLeafParts(store.segments[i], to: &parts)
             total += store.segments[i].ms
         }
         let merged = Segment(label: "合并第 \(first + 1)-\(last + 1) 题", ms: total, parts: parts)
@@ -235,6 +235,16 @@ struct ReviewScreen: View {
         }
         store.segments.insert(merged, at: min(first, store.segments.count))
         selected.removeAll()
+    }
+
+    private func appendLeafParts(_ segment: Segment, to parts: inout [Part]) {
+        if let sub = segment.parts, !sub.isEmpty {
+            for p in sub {
+                parts.append(Part(label: p.label, ms: p.ms))
+            }
+        } else {
+            parts.append(Part(label: segment.label, ms: segment.ms))
+        }
     }
 
     private func deleteSelected() {
